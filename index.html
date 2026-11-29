@@ -7219,6 +7219,13 @@
     try{
       await loadFleetBase();
       if(fleetIsAdmin()) fleetLogs = (await fdb().ref('fleet/logs').orderByChild('ts').limitToLast(600).once('value')).val() || {};
+      else{  // a driver reads only his own car's history (the rules allow a query by car for the car's driver)
+        fleetLogs = {};
+        for(const [car] of fleetMine()){
+          try{ Object.assign(fleetLogs, (await fdb().ref('fleet/logs').orderByChild('car').equalTo(car).limitToLast(150).once('value')).val() || {}); }
+          catch(e){ fleetLogs = null; break; }  // rules not published yet: the screen still works without the history
+        }
+      }
     }catch(e){
       document.getElementById('fleetBody').innerHTML = `<p style="color:#b91c1c">${fleetDenied(e) ? 'النظام ده لسه مستني تفعيل الصلاحيات في Firebase من الإدارة.' : 'ما قدرتش أحمّل البيانات، اتأكد من النت.'}</p>`;
       return;
@@ -7333,10 +7340,11 @@
     const kind = l.type === 'fuel' ? 'تفويلة' : (FLEET_SERVICE[l.kind] || 'صيانة');
     const head = pend ? `${kind} — مستني قراية الأرقام` : l.type === 'fuel' ? `${fmt(l.liters)} لتر — ${fmt(l.amount)} ج` : `${kind} — ${fmt(l.amount)} ج`;
     const st = l.status === 'ok' ? fleetChip('✓ تمام') : l.status === 'rejected' ? fleetChip('✗ مرفوضة', true) : '';
-    return `<div onclick="fleetGo({v:'log', id:'${id}'})" style="cursor:pointer">` + fleetCard(`
+    const admin = fleetIsAdmin();  // the driver sees his history read-only, without the office's review notes
+    return `<div ${admin ? `onclick="fleetGo({v:'log', id:'${id}'})" style="cursor:pointer"` : ''}>` + fleetCard(`
       <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap"><b>${head}</b><span style="color:var(--muted); font-size:.8rem">${d.toLocaleDateString('ar-EG')} ${d.toLocaleTimeString('ar-EG', { hour:'2-digit', minute:'2-digit' })}</span></div>
       <div style="font-size:.8rem; color:var(--muted); margin-top:4px">${fleetEsc(c.name || l.car)} · ${fleetEsc(l.empName || '')}${l.odo != null ? ` · عداد ${fmt(l.odo)}` : ''}${l._km != null ? ` · ${fmt(l._km)} كم من اللي قبلها` : ''} · ${fleetCode(id)}</div>
-      <div>${(l._flags || []).map(x => fleetChip(x, true)).join('')}${st}</div>`) + '</div>';
+      <div>${admin ? (l._flags || []).map(x => fleetChip(x, true)).join('') : ''}${st}</div>`) + '</div>';
   }
   function fleetCarHtml(car){
     const s = fleetCarStats(car);
@@ -7432,8 +7440,37 @@
     if(!mine.length) return '<p style="color:var(--muted)">مفيش عربية متسجلة باسمك. كلّم الإدارة.</p>';
     return mine.map(([car, c]) => fleetCard(`<b style="font-size:1.1rem">${fleetEsc(c.name)}</b>${(left => left != null && left <= FLEET_OIL_WARN ? `<div style="margin-top:8px; padding:8px 10px; border-radius:10px; background:#fee2e2; color:#b91c1c; font-weight:700">🛢 ${left <= 0 ? `الزيت متأخر ${fmt(-left)} كم، غيّره النهارده` : `باقي ${fmt(left)} كم على تغيير الزيت`}</div>` : '')(fleetOilLeft(car))}
         <div style="display:flex; gap:10px; margin-top:12px"><button class="apply-btn" style="flex:1" onclick="fleetGo({v:'form', type:'fuel', car:'${car}'})">⛽ تفويلة</button>
-        <button class="apply-btn" style="flex:1; background:var(--teal-dark)" onclick="fleetGo({v:'form', type:'service', car:'${car}'})">🔧 صيانة</button></div>`)).join('')
+        <button class="apply-btn" style="flex:1; background:var(--teal-dark)" onclick="fleetGo({v:'form', type:'service', car:'${car}'})">🔧 صيانة</button></div>`) + fleetDriverSummary(car)).join('')
       + '<p style="font-size:.78rem; color:var(--muted)">صوّر من الكاميرا وقت التفويل بس، من غير ما تكتب حاجة. كل تسجيل بياخد رقم، اكتبه في إذن الصرف من الخزينة.</p>';
+  }
+  // the driver's own statement, like the rep's target panel: this month's figures, and how far each service has gone and what is left
+  function fleetDriverSummary(car){
+    if(fleetLogs === null) return '';  // history not readable yet (rules waiting to be published)
+    const s = fleetCarStats(car), c = fleetCars[car] || {}, odo = s.odo;
+    const lastSvc = (kind, seed) => {
+      const o = Object.values(fleetLogs || {}).filter(l => l.car === car && l.type === 'service' && l.kind === kind && l.odo != null).map(l => l.odo);
+      return o.length ? Math.max(...o) : (seed != null ? seed : null);
+    };
+    const bar = (title, last, every) => {
+      if(last == null || !odo) return `<div style="margin-top:10px"><b>${title}</b> <span style="color:var(--muted)">— مش متسجل آخر تغيير</span></div>`;
+      const done = Math.max(0, odo - last), left = every - done, pct = Math.min(100, Math.round(done / every * 100));
+      const red = left <= FLEET_OIL_WARN;
+      return `<div style="margin-top:12px">
+        <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap"><b>${title}</b><span>مشي <b>${fmt(done)}</b> من ${fmt(every)} كم · ${left <= 0 ? `<b style="color:#b91c1c">متأخر ${fmt(-left)} كم</b>` : `فاضل <b style="color:${red ? '#b91c1c' : 'var(--teal-dark)'}">${fmt(left)} كم</b>`}</span></div>
+        <div style="height:10px; border-radius:6px; background:var(--teal-soft); margin-top:5px; overflow:hidden"><div style="height:100%; width:${pct}%; background:${red ? '#dc2626' : 'var(--teal)'}"></div></div></div>`;
+    };
+    const cell = (k, v) => `<div style="background:var(--teal-soft); border-radius:10px; padding:8px"><div style="font-size:.75rem; color:var(--muted)">${k}</div><b>${v}</b></div>`;
+    const logs = Object.entries(fleetLogs || {}).filter(([, l]) => l.car === car).sort((a, b) => b[1].ts - a[1].ts);
+    const fuel = Object.fromEntries(s.rows);
+    return fleetCard(`<b style="font-size:1.05rem">بيان العربية — الشهر ده</b>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(105px,1fr)); gap:8px; margin-top:10px; font-size:.9rem">
+          ${cell('العداد', odo ? fmt(odo) : '—')}${cell('كيلو الشهر', fmt(s.km))}${cell('لترات الشهر', fmt(Math.round(s.liters * 10) / 10))}
+          ${cell('بنزين الشهر', fmt(Math.round(s.amount)) + ' ج')}${cell('كم/لتر', s.kpl ? s.kpl.toFixed(1) : '—')}${cell('جنيه/كيلو', s.perKm ? s.perKm.toFixed(2) : '—')}
+        </div>
+        ${bar('🛢 تغيير الزيت', lastSvc('oil', c.lastOilOdo), c.oilKm || 3000)}
+        ${bar('🌬 فلتر الهوا', lastSvc('air', c.lastAirOdo), c.airKm || 10000)}`)
+      + `<h3 style="margin:14px 0 8px">سجل ${fleetEsc(c.name || '')}</h3>`
+      + (logs.length ? logs.slice(0, 40).map(([id, l]) => fleetLogRow(id, fuel[id] || l)).join('') : '<p style="color:var(--muted)">مفيش حركات متسجلة لسه.</p>');
   }
   function fleetFormHtml(v){
     const d = fleetDraft();
