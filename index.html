@@ -5152,7 +5152,7 @@
       }).catch(() => { img.alt = 'تعذّر تحميل الصورة'; });
     });
   }
-  function hrPasswordBtn(){ return isEmployeeOnly() ? '<button class="ghost-btn" style="width:100%; margin-top:16px;" onclick="openChangePassword()">🔒 تغيير كلمة المرور</button>' : ''; }
+  function hrPasswordBtn(){ return isEmployeeOnly() ? '<button class="ghost-btn" style="width:100%; margin-top:16px;" onclick="openChangePassword()">🔒 تغيير كلمة المرور</button><button class="ghost-btn" style="width:100%; margin-top:10px;" onclick="handleLogout()">🚪 تسجيل خروج</button>' : ''; }
   function openHrDoc(key, id, btn){
     const label = btn.innerHTML;
     btn.disabled = true; btn.textContent = 'جاري الفتح...';
