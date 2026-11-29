@@ -5019,7 +5019,7 @@
         if(box && due.length) box.innerHTML = due.map(d => `<div style="padding:10px 12px; border-radius:10px; background:#FDECEA; color:#C0392B; font-weight:700; margin-bottom:8px;">⚠ ${escapeHtml(hrDocDueText(d))}، جدده وابعت صورته للإدارة</div>`).join('');
       }).catch(() => {});
       body.innerHTML = `<div id="hrAnnBox"></div><div id="hrDocAlerts"></div><h3 style="margin:0 0 4px;">${escapeHtml(e.name)}</h3><p style="margin:0 0 16px; font-size:.85rem; color:var(--muted);">${escapeHtml(e.title || '')} · ${Number(key)}</p>
-        <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;">${tile('salary','💰','المرتب')}${tile('docs','📄','المستندات')}${tile('attendance','🕘','الحضور والانصراف')}${tile('advances','💵','السلف')}${tile('data','👤','البيانات')}${String(key) === String(currentRep && currentRep.empCode) && fleetMine().length ? `<button class="menu-card" style="padding:22px 10px; gap:8px; min-height:112px;" onclick="openFleet()"><span style="font-size:2rem; line-height:1;" aria-hidden="true">🚚</span><span style="font-weight:700;">العربية والتفويل</span></button>` : ''}</div>${hrPasswordBtn()}`; showAnnouncements();
+        <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;">${tile('salary','💰','المرتب')}${tile('docs','📄','المستندات')}${tile('attendance','🕘','الحضور والانصراف')}${tile('advances','💵','السلف')}${tile('data','👤','البيانات')}${String(key) === String(currentRep && currentRep.empCode) ? `<button id="hrFleetTile" class="menu-card" style="padding:22px 10px; gap:8px; min-height:112px;${fleetMine().length ? '' : ' display:none;'}" onclick="openFleet()"><span style="font-size:2rem; line-height:1;" aria-hidden="true">🚚</span><span style="font-weight:700;">العربية والتفويل</span></button>` : ''}</div>${hrPasswordBtn()}`; showAnnouncements();
     });
   }
   function hrRenderData(key, body){
@@ -7197,6 +7197,7 @@
     fleetSettings = (await fdb().ref('fleet/settings').once('value')).val() || {};
     fleetOdo = (await fdb().ref('fleet/odo').once('value')).val() || {};
   }
+  let fleetHomeShown = false;
   async function refreshFleetBtn(){
     const b = document.getElementById('fleetMenuBtn');
     if(!b || !currentRep) return;
@@ -7207,7 +7208,8 @@
       await openFleet(); fleetGo({ v:'form', type: d.type, car: d.car }); showToast('رجعتلك الصور اللي اتصورت، كمّل');
       return;
     }
-    if(fleetDriverOnly() && currentScreenId === 'mainMenuScreen') openFleet();
+    const tile = document.getElementById('hrFleetTile'); if(tile) tile.style.display = fleetMine().length ? '' : 'none';
+    if(fleetDriverOnly() && !fleetHomeShown && (currentScreenId === 'mainMenuScreen' || currentScreenId === 'hrScreen')){ fleetHomeShown = true; openFleet(); }  // a driver opens on his car screen
   }
   // photos are kept on the phone as they are taken, so an Android camera that kills the app loses nothing
   function fleetDraft(){
