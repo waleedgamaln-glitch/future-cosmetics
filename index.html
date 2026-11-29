@@ -2248,6 +2248,7 @@
 
   // ---------- Screen navigation ----------
   function goTo(screen){
+    if(screen === 'menu' && typeof fleetDriverOnly === 'function' && fleetDriverOnly()) return openFleet();  // a driver's home is his car screen
     const map = { fleet:'fleetScreen', intel:'intelScreen', hr:'hrScreen', menu:'mainMenuScreen', reportsMenu:'reportsMenuScreen', store:'storeContent', statement:'statementScreen', itemStatement:'itemStatementScreen', debtList:'debtListScreen', arrears:'arrearsScreen', orderHistory:'orderHistoryScreen', account:'accountScreen', route:'routeScreen' };
     ['mainMenuScreen','reportsMenuScreen','storeContent','reportScreen','statementScreen','itemStatementScreen','debtListScreen','arrearsScreen','orderHistoryScreen','accountScreen','routeScreen','visitReportScreen','myVisitReportsLogScreen','visitReportsAdminScreen','visitReportDetailScreen','invoiceLogScreen','accountsHubScreen','carRouteScreen','myRouteLogScreen','suppliersReportScreen','salesAnalysisScreen','chatScreen','settingsScreen','returnsScreen','hrScreen','intelScreen','fleetScreen'].forEach(id=>{
       const el = document.getElementById(id);
@@ -7183,6 +7184,7 @@
   const fdb = () => firebase.database();
   const fleetIsAdmin = () => !!(currentRep && currentRep.isAdmin);
   const fleetMine = () => Object.entries(fleetCars).filter(([, c]) => currentRep && currentRep.empCode != null && Number(c.driverEmp) === Number(currentRep.empCode));
+  const fleetDriverOnly = () => !!(currentRep && !currentRep.isAdmin && currentRep.code == null && fleetMine().length);
   const fleetDenied = e => /permission/i.test((e && (e.code || e.message)) || '');
   const fleetEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]));
   const fleetCode = id => 'F-' + id.slice(-5).toUpperCase();  // what the cashier writes on the payment voucher
@@ -7203,7 +7205,9 @@
     const d = fleetDraft();  // the phone closed the app while the camera was open: go back to the half-done form
     if(d && fleetCars[d.car] && !document.getElementById('fleetBody').innerHTML.trim()){
       await openFleet(); fleetGo({ v:'form', type: d.type, car: d.car }); showToast('رجعتلك الصور اللي اتصورت، كمّل');
+      return;
     }
+    if(fleetDriverOnly() && currentScreenId === 'mainMenuScreen') openFleet();
   }
   // photos are kept on the phone as they are taken, so an Android camera that kills the app loses nothing
   function fleetDraft(){
@@ -7233,7 +7237,7 @@
     renderFleet();
   }
   function fleetBack(){
-    if(fleetView.v === 'home' || fleetView.v === 'driver') return goTo('menu');
+    if(fleetView.v === 'home' || fleetView.v === 'driver') return fleetDriverOnly() ? undefined : goTo('menu');
     fleetView = fleetView.back || { v: fleetIsAdmin() ? 'home' : 'driver' };
     renderFleet();
   }
