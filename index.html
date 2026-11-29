@@ -7192,7 +7192,7 @@
   async function loadFleetBase(){
     let cars = (await fdb().ref('fleet/cars').once('value')).val();
     if(!cars && fleetIsAdmin()){ await fdb().ref('fleet/cars').set(FLEET_SEED); cars = FLEET_SEED; }
-    if(cars && fleetIsAdmin()) for(const [id, c] of Object.entries(cars)) if(c.oilKm === 5000){ c.oilKm = 3000; await fdb().ref(`fleet/cars/${id}/oilKm`).set(3000); }  // 5000 was the first default; Waleed set 3000
+    if(cars && fleetIsAdmin()) for(const [id, c] of Object.entries(cars)) if(c.oilKm === 5000 && FLEET_SEED[id]){ c.oilKm = 3000; await fdb().ref(`fleet/cars/${id}/oilKm`).set(3000); }  // 5000 was the first default; Waleed set 3000
     fleetCars = cars || {};
     fleetSettings = (await fdb().ref('fleet/settings').once('value')).val() || {};
     fleetOdo = (await fdb().ref('fleet/odo').once('value')).val() || {};
@@ -7312,6 +7312,11 @@
   const fleetCard = inner => `<div style="background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px;">${inner}</div>`;
   function fleetAdminHtml(){
     let html = '';
+    fleetMine().forEach(([car, c]) => {  // an admin who drives a car of his own logs it like a driver
+      html += fleetCard(`<b style="font-size:1.05rem">عربيتي — ${fleetEsc(c.name)}</b>
+        <div style="display:flex; gap:10px; margin-top:10px"><button class="apply-btn" style="flex:1" onclick="fleetGo({v:'form', type:'fuel', car:'${car}'})">⛽ تفويلة</button>
+        <button class="apply-btn" style="flex:1; background:var(--teal-dark)" onclick="fleetGo({v:'form', type:'service', car:'${car}'})">🔧 صيانة</button></div>`);
+    });
     const toRead = Object.entries(fleetLogs || {}).filter(([, l]) => fleetPending(l)).sort((a, b) => b[1].ts - a[1].ts);
     if(toRead.length){
       html += `<h3 style="margin:6px 0 8px">محتاج تقرا الأرقام من الصور (${toRead.length})</h3>`;
