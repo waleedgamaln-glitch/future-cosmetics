@@ -1054,7 +1054,7 @@
 </div>
 
 <div id="fleetScreen" class="report-screen" style="display:none;">
-  <button class="back-btn" onclick="fleetBack()">‹ رجوع</button>
+  <button id="fleetBackBtn" class="back-btn" onclick="fleetBack()">‹ رجوع</button>
   <h2 id="fleetTitle">العربيات والتفويل</h2>
   <div id="fleetBody"></div>
 </div>
@@ -7244,6 +7244,7 @@
   function fleetGo(view){ view.back = fleetView; fleetView = view; renderFleet(); window.scrollTo(0, 0); }
   function renderFleet(){
     const t = document.getElementById('fleetTitle'), b = document.getElementById('fleetBody'), v = fleetView;
+    document.getElementById('fleetBackBtn').style.display = v.v === 'driver' && fleetDriverOnly() ? 'none' : '';  // a driver's car screen is his home: nothing to go back to
     if(v.v === 'driver'){ t.textContent = 'تفويل وصيانة العربية'; b.innerHTML = fleetDriverHtml(); }
     else if(v.v === 'form'){ t.textContent = v.type === 'fuel' ? 'تسجيل تفويلة' : 'تسجيل صيانة'; b.innerHTML = fleetFormHtml(v); }
     else if(v.v === 'home'){ t.textContent = 'العربيات والتفويل'; b.innerHTML = fleetAdminHtml(); }
