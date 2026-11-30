@@ -7349,12 +7349,12 @@
   }
   function fleetLogRow(id, l){
     const c = fleetCars[l.car] || {}, d = new Date(l.ts), pend = fleetPending(l);
-    const kind = l.type === 'fuel' ? 'تفويلة' : (FLEET_SERVICE[l.kind] || 'صيانة');
+    const kind = l.type === 'fuel' ? 'تفويلة' : (l.note ? fleetEsc(l.note) : (FLEET_SERVICE[l.kind] || 'صيانة'));
     const head = pend ? `${kind} — مستني قراية الأرقام` : l.type === 'fuel' ? `${fmt(l.liters)} لتر — ${fmt(l.amount)} ج` : `${kind} — ${fmt(l.amount)} ج`;
     const st = l.status === 'ok' ? fleetChip('✓ تمام') : l.status === 'rejected' ? fleetChip('✗ مرفوضة', true) : '';
     const admin = fleetIsAdmin();  // the driver sees his history read-only, without the office's review notes
     return `<div ${admin ? `onclick="fleetGo({v:'log', id:'${id}'})" style="cursor:pointer"` : ''}>` + fleetCard(`
-      <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap"><b>${head}</b><span style="color:var(--muted); font-size:.8rem">${d.toLocaleDateString('ar-EG')} ${d.toLocaleTimeString('ar-EG', { hour:'2-digit', minute:'2-digit' })}</span></div>
+      <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap"><b>${head}</b><span style="color:var(--muted); font-size:.8rem">${l.doneDate ? 'اتعملت ' + fleetEsc(l.doneDate) : d.toLocaleDateString('ar-EG') + ' ' + d.toLocaleTimeString('ar-EG', { hour:'2-digit', minute:'2-digit' })}</span></div>
       <div style="font-size:.8rem; color:var(--muted); margin-top:4px">${fleetEsc(c.name || l.car)} · ${fleetEsc(l.empName || '')}${l.odo != null ? ` · عداد ${fmt(l.odo)}` : ''}${l._km != null ? ` · ${fmt(l._km)} كم من اللي قبلها` : ''} · ${fleetCode(id)}</div>
       <div>${admin ? (l._flags || []).map(x => fleetChip(x, true)).join('') : ''}${st}</div>`) + '</div>';
   }
@@ -7373,11 +7373,11 @@
     const inp = (k, label, v) => `<label style="display:block; font-weight:600; font-size:.85rem">${label}<input id="fleetRead_${k}" value="${v == null ? '' : v}" inputmode="decimal" style="width:100%; padding:9px; border:1px solid var(--line); border-radius:9px; font-size:1rem; font-family:inherit; margin-top:3px"></label>`;
     return fleetCard(
       line('الرقم', fleetCode(id)) + line('العربية', fleetEsc(c.name || l.car)) + line('السواق', fleetEsc(l.empName || l.emp)) +
-      line('الوقت', d.toLocaleString('ar-EG')) + (l.type === 'service' ? line('النوع', FLEET_SERVICE[l.kind] || l.kind) : '') +
+      line('الوقت', d.toLocaleString('ar-EG')) + (l.type === 'service' ? line('النوع', FLEET_SERVICE[l.kind] || l.kind) + (l.note ? line('الصيانة', fleetEsc(l.note)) : '') + (l.doneDate ? line('اتعملت يوم', fleetEsc(l.doneDate)) : '') : '') +
       line('الموقع', l.lat ? `<a href="https://maps.google.com/?q=${l.lat},${l.lng}" target="_blank" rel="noopener">افتح على الخريطة</a>` : 'مفيش') +
       `<div>${(l._flags || []).map(x => fleetChip(x, true)).join('')}</div>`) +
       fleetCard(`<b>الأرقام من الصور</b><div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin:8px 0">
-        ${inp('odo', 'العداد (كم)', l.odo)}${l.type === 'fuel' ? inp('liters', 'اللترات', l.liters) : ''}${inp('amount', 'المبلغ (ج)', l.amount)}</div>
+        ${inp('odo', 'العداد (كم)', l.odo)}${l.type === 'fuel' ? inp('liters', 'اللترات', l.liters) : ''}${inp('amount', 'المبلغ (ج)', l.amount)}</div>${l.type === 'service' ? `<label style="display:block; font-weight:600; font-size:.85rem; margin-bottom:8px">الصيانة كانت ايه؟<input id="fleetNote" value="${fleetEsc(l.note || '')}" placeholder="مثلاً: تغيير بطارية" style="width:100%; padding:9px; border:1px solid var(--line); border-radius:9px; font-size:1rem; font-family:inherit; margin-top:4px"></label><label style="display:block; font-weight:600; font-size:.85rem; margin-bottom:12px">اتعملت يوم (لو مش النهارده)<input id="fleetDone" type="date" value="${fleetEsc(l.doneDate || '')}" style="width:100%; padding:9px; border:1px solid var(--line); border-radius:9px; font-size:1rem; font-family:inherit; margin-top:4px"></label>` : ''}
         <button class="apply-btn" style="width:100%" onclick="fleetSaveReading('${id}')">حفظ الأرقام</button>`) +
       `<div id="fleetPhotos" style="display:grid; gap:10px; margin-bottom:12px"><p style="color:var(--muted)">جاري تحميل الصور...</p></div>
       <div style="display:flex; gap:10px"><button class="apply-btn" style="flex:1" onclick="fleetSetStatus('${id}','ok')">✓ تمام</button><button class="ghost-btn" style="color:#b91c1c; border-color:#fca5a5" onclick="fleetSetStatus('${id}','rejected')">✗ مرفوضة</button></div>`;
@@ -7394,7 +7394,8 @@
   async function fleetSaveReading(id){
     const l = fleetLogs[id], upd = { odo: fleetNum('fleetRead_odo'), amount: fleetNum('fleetRead_amount') };
     if(l.type === 'fuel') upd.liters = fleetNum('fleetRead_liters');
-    if(Object.values(upd).some(v => !(v > 0))) return showToast('اكتب كل الأرقام من الصور');
+    if([upd.odo, upd.amount, upd.liters].some((v, i) => (i < 2 || l.type === 'fuel') && !(v > 0))) return showToast('اكتب كل الأرقام من الصور');
+    if(l.type === 'service'){ upd.note = document.getElementById('fleetNote').value.trim() || null; upd.doneDate = document.getElementById('fleetDone').value || null; }
     upd.readBy = currentRep.name || ''; upd.readAt = Date.now();
     try{
       await fdb().ref(`fleet/logs/${id}`).update(upd);
@@ -7490,6 +7491,7 @@
     const shots = v.type === 'fuel' ? { odo:'صورة العداد', pump:'صورة شاشة الطلمبة (اللترات والمبلغ)', receipt:'صورة الفاتورة' } : { odo:'صورة العداد', receipt:'صورة الفاتورة' };
     return fleetCard(
       (v.type === 'service' ? `<div style="font-weight:600; margin-bottom:6px">النوع</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px">${Object.entries(FLEET_SERVICE).map(([k, t], i) => `<label style="display:flex; gap:6px; align-items:center; padding:10px; border:1px solid var(--line); border-radius:10px"><input type="radio" name="fleetKind" value="${k}" ${i ? '' : 'checked'}>${t}</label>`).join('')}</div>` : '') +
+      (v.type === 'service' ? `<label style="display:block; font-weight:600; font-size:.85rem; margin-bottom:8px">الصيانة كانت ايه؟<input id="fleetNote" value="" placeholder="مثلاً: تغيير بطارية" style="width:100%; padding:9px; border:1px solid var(--line); border-radius:9px; font-size:1rem; font-family:inherit; margin-top:4px"></label><label style="display:block; font-weight:600; font-size:.85rem; margin-bottom:12px">اتعملت يوم (لو مش النهارده)<input id="fleetDone" type="date" value="" style="width:100%; padding:9px; border:1px solid var(--line); border-radius:9px; font-size:1rem; font-family:inherit; margin-top:4px"></label>` : '') +
       Object.entries(shots).map(([k, t]) => `<label style="display:flex; align-items:center; gap:10px; padding:10px; border:1.5px dashed var(--line); border-radius:12px; margin-bottom:10px; cursor:pointer">
         <span id="fleetShot_${k}" style="width:64px; height:64px; border-radius:8px; background:var(--teal-soft); display:flex; align-items:center; justify-content:center; font-size:1.6rem; overflow:hidden">${fleetShots[k] ? `<img src="${fleetShots[k].data}" style="width:100%; height:100%; object-fit:cover">` : '📷'}</span>
         <span style="flex:1; font-weight:600">${t}</span>
@@ -7541,7 +7543,10 @@
     const id = fdb().ref('fleet/logs').push().key;
     const log = { type: v.type, car: v.car, uid: firebase.auth().currentUser ? firebase.auth().currentUser.uid : '', emp: currentRep.empCode, empName: currentRep.name || '',
       ts: Date.now(), oldPhoto: need.some(k => fleetShots[k].old) || null, lat: pos ? +pos.latitude.toFixed(5) : null, lng: pos ? +pos.longitude.toFixed(5) : null };
-    if(v.type === 'service') log.kind = (document.querySelector('input[name="fleetKind"]:checked') || {}).value || 'other';
+    if(v.type === 'service'){
+      log.kind = (document.querySelector('input[name="fleetKind"]:checked') || {}).value || 'other';
+      log.note = document.getElementById('fleetNote').value.trim() || null; log.doneDate = document.getElementById('fleetDone').value || null;
+    }
     try{
       await fdb().ref('fleetPhotos/' + id).set(Object.fromEntries(need.map(k => [k, fleetShots[k].data])));
       await fdb().ref('fleet/logs/' + id).set(log);
