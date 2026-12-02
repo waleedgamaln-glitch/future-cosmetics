@@ -15,6 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script>/* html2canvas copies the whole page (7 MB, ~21k elements) before drawing: 9.5 s per invoice page. Skip every top-level block that doesn't hold the target, and all scripts: 0.2 s. */window.h2cOnly=function(t){return function(el){return el.tagName==='SCRIPT'||(el.parentElement===document.body&&!el.contains(t));};};</script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -2819,7 +2820,7 @@
   function downloadInvoiceView(){
     const target = document.getElementById('invoiceViewCapture');
     if(!target || typeof html2canvas === 'undefined') return;
-    html2canvas(target, { scale:2, backgroundColor:'#ffffff', useCORS:true }).then(canvas => {
+    html2canvas(target, { scale:2, backgroundColor:'#ffffff', useCORS:true, ignoreElements:h2cOnly(target) }).then(canvas => {
       const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
       const a = document.createElement('a');
       a.href = dataUrl;
@@ -3152,7 +3153,7 @@
         renderScale -= 0.25;
       }
 
-      const html2canvasPromise = html2canvas(wrap, { scale: renderScale, backgroundColor:'#ffffff', useCORS:true });
+      const html2canvasPromise = html2canvas(wrap, { scale: renderScale, backgroundColor:'#ffffff', useCORS:true, ignoreElements:h2cOnly(wrap) });
       const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 25000));
       const canvas = await Promise.race([html2canvasPromise, timeoutPromise]);
       document.body.removeChild(wrap);
@@ -7058,7 +7059,8 @@
           scale:2, backgroundColor:'#ffffff', useCORS:true,
           scrollX:0, scrollY:0,
           windowWidth: target.scrollWidth,
-          windowHeight: target.scrollHeight
+          windowHeight: target.scrollHeight,
+          ignoreElements: h2cOnly(target)
         });
       }
       ).then(canvas => {
