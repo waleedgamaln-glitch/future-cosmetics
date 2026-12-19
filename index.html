@@ -7267,7 +7267,7 @@
     const rows = fleetFuelRows(car), kpl = [];
     rows.forEach(([, l], i) => { if(i){ const km = l.odo - rows[i - 1][1].odo; if(km > 0 && l.liters > 0) kpl.push(km / l.liters); } });
     const big = rows.map(([, l]) => l.liters).sort((a, b) => b - a).slice(0, 3);
-    return { kpl: kpl.length >= 4 ? fleetMedian(kpl) : 0, tank: rows.length >= 5 ? fleetMedian(big) : 0 };
+    return { kpl: kpl.length >= 4 ? fleetMedian(kpl) : 0, tank: (fleetCars[car] || {}).tankSure ? fleetCars[car].tankL : (rows.length >= 5 ? fleetMedian(big) : 0) };  // tankSure = tank size confirmed by Waleed
   }
   function fleetPriceNorm(){  // price per litre = median of all cars' receipts in the last 60 days
     const p = Object.values(fleetLogs || {}).filter(l => l.type === 'fuel' && !fleetPending(l) && l.liters > 0 && Date.now() - l.ts < 60 * 864e5).map(l => l.amount / l.liters);
