@@ -7186,6 +7186,7 @@
   const FLEET_OIL_WARN = 200;  // remind this many km before the oil is due (3000 km oil -> reminder from 2800)
   function fleetOilLeft(car){  // from the car record, so drivers (who can't read the logs) see it too
     const c = fleetCars[car] || {}, odo = (fleetOdo[car] || {}).odo || 0;
+    if(c.oilDate) return Math.round((c.oilKm || 3000) - (c.oilGpsKm || 0));  // no readable odometer: km tracked since the change, refreshed daily by car_daily.py
     return c.lastOilOdo != null && odo ? c.lastOilOdo + (c.oilKm || 3000) - odo : null;
   }
   const FLEET_SERVICE = { oil:'تغيير زيت وفلتر زيت', air:'فلتر هوا', tires:'كاوتش', other:'صيانة تانية' };
@@ -7314,7 +7315,7 @@
     const c = fleetCars[car] || {}, odo = (fleetOdo[car] || {}).odo || 0;
     const oils = Object.values(fleetLogs || {}).filter(l => l.car === car && l.type === 'service' && l.kind === 'oil' && l.odo != null).sort((a, b) => b.odo - a.odo);
     const lastOil = oils.length ? oils[0].odo : (c.lastOilOdo || null);
-    const oilLeft = lastOil != null && odo ? lastOil + (c.oilKm || 3000) - odo : null;
+    const oilLeft = c.oilDate ? fleetOilLeft(car) : lastOil != null && odo ? lastOil + (c.oilKm || 3000) - odo : null;
     const g = c.gpsMonth && c.gpsMonth.m === month && rows.some(([, l]) => l.gps) ? c.gpsMonth.km : null;  // every tracked km of the month, not only between fills
     return { rows, n, km: g != null ? g : km, byGps: g != null, liters, amount, flagged, odo, oilLeft, kpl: kmLiters ? km / kmLiters : 0, perKm: km ? kmAmount / km : 0 };
   }
@@ -7428,7 +7429,7 @@
       const last = (fleetOdo[l.car] || {}).odo || 0;
       if(upd.odo > last || (oldOdo != null && oldOdo === last)){ await fdb().ref('fleet/odo/' + l.car).set({ odo: upd.odo, ts: l.ts }); fleetOdo[l.car] = { odo: upd.odo, ts: l.ts }; }
       const car = fleetCars[l.car];
-      if(l.kind === 'oil' && car && (upd.odo > (car.lastOilOdo || 0) || (oldOdo != null && oldOdo === car.lastOilOdo))){ await fdb().ref(`fleet/cars/${l.car}/lastOilOdo`).set(upd.odo); car.lastOilOdo = upd.odo; }
+      if(l.kind === 'oil' && car && (upd.odo > (car.lastOilOdo || 0) || (oldOdo != null && oldOdo === car.lastOilOdo))){ await fdb().ref(`fleet/cars/${l.car}`).update({ lastOilOdo: upd.odo, oilDate: null }); car.lastOilOdo = upd.odo; delete car.oilDate; }
       showToast('اتحفظت الأرقام');
       renderFleet();
     }catch(e){ showToast('ما اتحفظتش، حاول تاني'); }
@@ -7489,9 +7490,9 @@
       const o = Object.values(fleetLogs || {}).filter(l => l.car === car && l.type === 'service' && l.kind === kind && l.odo != null).map(l => l.odo);
       return o.length ? Math.max(...o) : (seed != null ? seed : null);
     };
-    const bar = (title, last, every) => {
-      if(last == null || !odo) return `<div style="margin-top:10px"><b>${title}</b> <span style="color:var(--muted)">— مش متسجل آخر تغيير</span></div>`;
-      const done = Math.max(0, odo - last), left = every - done, pct = Math.min(100, Math.round(done / every * 100));
+    const bar = (title, last, every, tracked) => {
+      if(tracked == null && (last == null || !odo)) return `<div style="margin-top:10px"><b>${title}</b> <span style="color:var(--muted)">— مش متسجل آخر تغيير</span></div>`;
+      const done = tracked != null ? tracked : Math.max(0, odo - last), left = every - done, pct = Math.min(100, Math.round(done / every * 100));
       const red = left <= FLEET_OIL_WARN;
       return `<div style="margin-top:12px">
         <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap"><b>${title}</b><span>مشي <b>${fmt(done)}</b> من ${fmt(every)} كم · ${left <= 0 ? `<b style="color:#b91c1c">متأخر ${fmt(-left)} كم</b>` : `فاضل <b style="color:${red ? '#b91c1c' : 'var(--teal-dark)'}">${fmt(left)} كم</b>`}</span></div>
@@ -7505,7 +7506,7 @@
           ${cell('العداد', odo ? fmt(odo) : '—')}${cell('كيلو الشهر', fmt(s.km))}${cell('لترات الشهر', fmt(Math.round(s.liters * 10) / 10))}
           ${cell('بنزين الشهر', fmt(Math.round(s.amount)) + ' ج')}${cell('كم/لتر', s.kpl ? s.kpl.toFixed(1) : '—')}${cell('جنيه/كيلو', s.perKm ? s.perKm.toFixed(2) : '—')}
         </div>
-        ${bar('🛢 تغيير الزيت', lastSvc('oil', c.lastOilOdo), c.oilKm || 3000)}
+        ${bar('🛢 تغيير الزيت', lastSvc('oil', c.lastOilOdo), c.oilKm || 3000, c.oilDate ? Math.round(c.oilGpsKm || 0) : null)}
         ${bar('🌬 فلتر الهوا', lastSvc('air', c.lastAirOdo), c.airKm || 10000)}`)
       + `<h3 style="margin:14px 0 8px">سجل ${fleetEsc(c.name || '')}</h3>`
       + (logs.length ? logs.slice(0, 40).map(([id, l]) => fleetLogRow(id, fuel[id] || l)).join('') : '<p style="color:var(--muted)">مفيش حركات متسجلة لسه.</p>');
