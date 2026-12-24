@@ -7266,13 +7266,15 @@
 
   // ---- checks: the driver only sends photos; the office reads the numbers off them, and each car's normal is learned from its own fills ----
   const fleetMedian = a => { if(!a.length) return 0; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-  const fleetPending = l => l.odo == null || l.amount == null || (l.type === 'fuel' && l.liters == null);
+  // gps: the odometer could not be read, the km since the fill before (gpsKm) come from the car's tracker (car_daily.py)
+  const fleetKm = (l, prev) => l.gps ? (l.gpsKm != null ? l.gpsKm : null) : prev && prev.odo != null ? l.odo - prev.odo : null;
+  const fleetPending = l => (l.odo == null && !l.gps) || l.amount == null || (l.type === 'fuel' && l.liters == null);
   function fleetFuelRows(car){
     return Object.entries(fleetLogs || {}).filter(([, l]) => l.car === car && l.type === 'fuel' && !fleetPending(l)).sort((a, b) => a[1].ts - b[1].ts);
   }
   function fleetNorms(car){  // normal km/litre = median of the car's fills; tank ≈ median of its 3 biggest fills (needs a few fills first)
     const rows = fleetFuelRows(car), kpl = [];
-    rows.forEach(([, l], i) => { if(i){ const km = l.odo - rows[i - 1][1].odo; if(km > 0 && l.liters > 0) kpl.push(km / l.liters); } });
+    rows.forEach(([, l], i) => { if(i){ const km = fleetKm(l, rows[i - 1][1]); if(km > 0 && l.liters > 0) kpl.push(km / l.liters); } });
     const big = rows.map(([, l]) => l.liters).sort((a, b) => b - a).slice(0, 3);
     return { kpl: kpl.length >= 4 ? fleetMedian(kpl) : 0, tank: (fleetCars[car] || {}).tankSure ? fleetCars[car].tankL : (rows.length >= 5 ? fleetMedian(big) : 0) };  // tankSure = tank size confirmed by Waleed
   }
@@ -7282,8 +7284,8 @@
   }
   function fleetFlags(l, prev, n, price){
     const f = [];
-    if(prev){
-      const km = l.odo - prev.odo;
+    const km = fleetKm(l, prev);
+    if(km != null){
       if(km <= 0) f.push('العداد أقل من أو زي التفويلة اللي قبلها');
       else{
         if(km < 100) f.push(`تفويلتين بينهم ${km} كم بس`);
@@ -7302,18 +7304,19 @@
   }
   function fleetCarStats(car){
     const rows = fleetFuelRows(car), month = new Date().toISOString().slice(0, 7), n = fleetNorms(car), price = fleetPriceNorm();
-    let km = 0, liters = 0, kmLiters = 0, amount = 0, flagged = 0;  // kmLiters: litres of fills that have a distance, for km/litre
+    let km = 0, liters = 0, kmLiters = 0, kmAmount = 0, amount = 0, flagged = 0;  // kmLiters: litres of fills that have a distance, for km/litre
     rows.forEach(([id, l], i) => {
       l._flags = fleetFlags(l, i ? rows[i - 1][1] : null, n, price);
-      l._km = i ? l.odo - rows[i - 1][1].odo : null;
+      l._km = fleetKm(l, i ? rows[i - 1][1] : null);
       if(l._flags.length && l.status !== 'ok') flagged++;
-      if(new Date(l.ts).toISOString().slice(0, 7) === month){ liters += l.liters; amount += l.amount; if(l._km > 0){ km += l._km; kmLiters += l.liters; } }
+      if(new Date(l.ts).toISOString().slice(0, 7) === month){ liters += l.liters; amount += l.amount; if(l._km > 0){ km += l._km; kmLiters += l.liters; kmAmount += l.amount; } }
     });
     const c = fleetCars[car] || {}, odo = (fleetOdo[car] || {}).odo || 0;
     const oils = Object.values(fleetLogs || {}).filter(l => l.car === car && l.type === 'service' && l.kind === 'oil' && l.odo != null).sort((a, b) => b.odo - a.odo);
     const lastOil = oils.length ? oils[0].odo : (c.lastOilOdo || null);
     const oilLeft = lastOil != null && odo ? lastOil + (c.oilKm || 3000) - odo : null;
-    return { rows, n, km, liters, amount, flagged, odo, oilLeft, kpl: kmLiters ? km / kmLiters : 0, perKm: km ? amount / km : 0 };
+    const g = c.gpsMonth && c.gpsMonth.m === month && rows.some(([, l]) => l.gps) ? c.gpsMonth.km : null;  // every tracked km of the month, not only between fills
+    return { rows, n, km: g != null ? g : km, byGps: g != null, liters, amount, flagged, odo, oilLeft, kpl: kmLiters ? km / kmLiters : 0, perKm: km ? kmAmount / km : 0 };
   }
 
   // ---- manager ----
@@ -7344,7 +7347,7 @@
         <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap"><b style="font-size:1.05rem">${fleetEsc(c.name)}</b><span style="color:var(--muted)">${fleetEsc(c.driverName || '')}</span></div>
         <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:6px; margin-top:8px; font-size:.82rem">
           <div>العداد<br><b>${s.odo ? fmt(s.odo) : '—'}</b></div>
-          <div>كيلو الشهر<br><b>${fmt(s.km)}</b></div>
+          <div>كيلو الشهر${s.byGps ? ' (بالتتبع)' : ''}<br><b>${fmt(s.km)}</b></div>
           <div>بنزين الشهر<br><b>${fmt(Math.round(s.amount))} ج</b></div>
           <div>كم/لتر الشهر<br><b style="color:${s.n.kpl && s.kpl && s.kpl < s.n.kpl * 0.75 ? '#b91c1c' : 'inherit'}">${s.kpl ? s.kpl.toFixed(1) : '—'}</b> <small>(المتوسط ${s.n.kpl ? s.n.kpl.toFixed(1) : 'لسه'})</small></div>
           <div>جنيه/كيلو<br><b>${s.perKm ? s.perKm.toFixed(2) : '—'}</b></div>
@@ -7364,7 +7367,7 @@
     const admin = fleetIsAdmin();  // the driver sees his history read-only, without the office's review notes
     return `<div ${admin ? `onclick="fleetGo({v:'log', id:'${id}'})" style="cursor:pointer"` : ''}>` + fleetCard(`
       <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap"><b>${head}</b><span style="color:var(--muted); font-size:.8rem">${l.doneDate ? 'اتعملت ' + fleetEsc(l.doneDate) : d.toLocaleDateString('ar-EG') + ' ' + d.toLocaleTimeString('ar-EG', { hour:'2-digit', minute:'2-digit' })}</span></div>
-      <div style="font-size:.8rem; color:var(--muted); margin-top:4px">${fleetEsc(c.name || l.car)} · ${fleetEsc(l.empName || '')}${l.odo != null ? ` · عداد ${fmt(l.odo)}` : ''}${l._km != null ? ` · ${fmt(l._km)} كم من اللي قبلها` : ''} · ${fleetCode(id)}</div>
+      <div style="font-size:.8rem; color:var(--muted); margin-top:4px">${fleetEsc(c.name || l.car)} · ${fleetEsc(l.empName || '')}${l.odo != null ? ` · عداد ${fmt(l.odo)}` : ''}${l._km != null ? ` · ${fmt(l._km)} كم من اللي قبلها${l.gps ? ' (بالتتبع)' : ''}` : ''} · ${fleetCode(id)}</div>
       <div>${admin ? (l._flags || []).map(x => fleetChip(x, true)).join('') : ''}${st}</div>`) + '</div>';
   }
   function fleetCarHtml(car){
@@ -7405,7 +7408,7 @@
     const day = t => new Date(t).toLocaleDateString('en-CA'), at = x => x.doneDate && x.doneDate !== day(x.ts) ? new Date(x.doneDate + 'T12:00').getTime() : x.ts;
     const t = at(l), rest = Object.entries(logs).filter(([i, x]) => i !== id && x.car === l.car && x.odo != null).map(([, x]) => ({ t: at(x), odo: x.odo }));
     const lo = rest.filter(x => x.t < t).sort((a, b) => b.t - a.t)[0], hi = rest.filter(x => x.t > t).sort((a, b) => a.t - b.t)[0];
-    if(lo && l.odo < lo.odo) return `العداد ${fmt(l.odo)} أقل من القراءة اللي قبله ${fmt(lo.odo)}، راجع الصورة`;
+    if(l.odo != null && lo && l.odo < lo.odo) return `العداد ${fmt(l.odo)} أقل من القراءة اللي قبله ${fmt(lo.odo)}، راجع الصورة`;
     if(hi && l.odo > hi.odo) return `العداد ${fmt(l.odo)} أكبر من القراءة اللي بعده ${fmt(hi.odo)}، راجع الصورة`;
     if(lo && l.odo - lo.odo > 1000 * Math.max(1, Math.ceil((t - lo.t) / 864e5))) return `العداد زاد ${fmt(l.odo - lo.odo)} كم عن القراءة اللي قبله، راجع الصورة`;
     if(l.type === 'fuel' && price && Math.abs(l.amount / l.liters - price) > price * 0.25) return `سعر اللتر طالع ${(l.amount / l.liters).toFixed(2)} والمعتاد ${price.toFixed(2)}، راجع اللترات والمبلغ`;
@@ -7414,7 +7417,7 @@
   async function fleetSaveReading(id){
     const l = fleetLogs[id], upd = { odo: fleetNum('fleetRead_odo'), amount: fleetNum('fleetRead_amount') };
     if(l.type === 'fuel') upd.liters = fleetNum('fleetRead_liters');
-    if([upd.odo, upd.amount, upd.liters].some((v, i) => (i < 2 || l.type === 'fuel') && !(v > 0))) return showToast('اكتب كل الأرقام من الصور');
+    if([upd.odo, upd.amount, upd.liters].some((v, i) => (i < 2 || l.type === 'fuel') && !(i === 0 && l.gps && v == null) && !(v > 0))) return showToast('اكتب كل الأرقام من الصور');
     if(l.type === 'service'){ upd.note = document.getElementById('fleetNote').value.trim() || null; upd.doneDate = document.getElementById('fleetDone').value || null; }
     const bad = fleetReadingError(id, { ...l, ...upd }, fleetLogs, fleetPriceNorm()), oldOdo = l.odo;
     if(bad) return alert(bad);
