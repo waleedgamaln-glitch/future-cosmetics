@@ -7400,19 +7400,32 @@
     }catch(e){ if(box) box.innerHTML = '<p style="color:#b91c1c">ما قدرتش أحمّل الصور.</p>'; }
   }
   const fleetNum = id => { const el = document.getElementById(id); if(!el || String(el.value).trim() === '') return null; return Number(String(el.value).trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,٬]/g, '').replace('٫', '.')); };
+  // a reading must sit between the car's readings before and after it (same rule as reading_error in fleet_read.py)
+  function fleetReadingError(id, l, logs, price){
+    const day = t => new Date(t).toLocaleDateString('en-CA'), at = x => x.doneDate && x.doneDate !== day(x.ts) ? new Date(x.doneDate + 'T12:00').getTime() : x.ts;
+    const t = at(l), rest = Object.entries(logs).filter(([i, x]) => i !== id && x.car === l.car && x.odo != null).map(([, x]) => ({ t: at(x), odo: x.odo }));
+    const lo = rest.filter(x => x.t < t).sort((a, b) => b.t - a.t)[0], hi = rest.filter(x => x.t > t).sort((a, b) => a.t - b.t)[0];
+    if(lo && l.odo < lo.odo) return `العداد ${fmt(l.odo)} أقل من القراءة اللي قبله ${fmt(lo.odo)}، راجع الصورة`;
+    if(hi && l.odo > hi.odo) return `العداد ${fmt(l.odo)} أكبر من القراءة اللي بعده ${fmt(hi.odo)}، راجع الصورة`;
+    if(lo && l.odo - lo.odo > 1000 * Math.max(1, Math.ceil((t - lo.t) / 864e5))) return `العداد زاد ${fmt(l.odo - lo.odo)} كم عن القراءة اللي قبله، راجع الصورة`;
+    if(l.type === 'fuel' && price && Math.abs(l.amount / l.liters - price) > price * 0.25) return `سعر اللتر طالع ${(l.amount / l.liters).toFixed(2)} والمعتاد ${price.toFixed(2)}، راجع اللترات والمبلغ`;
+    return '';
+  }
   async function fleetSaveReading(id){
     const l = fleetLogs[id], upd = { odo: fleetNum('fleetRead_odo'), amount: fleetNum('fleetRead_amount') };
     if(l.type === 'fuel') upd.liters = fleetNum('fleetRead_liters');
     if([upd.odo, upd.amount, upd.liters].some((v, i) => (i < 2 || l.type === 'fuel') && !(v > 0))) return showToast('اكتب كل الأرقام من الصور');
     if(l.type === 'service'){ upd.note = document.getElementById('fleetNote').value.trim() || null; upd.doneDate = document.getElementById('fleetDone').value || null; }
+    const bad = fleetReadingError(id, { ...l, ...upd }, fleetLogs, fleetPriceNorm()), oldOdo = l.odo;
+    if(bad) return alert(bad);
     upd.readBy = currentRep.name || ''; upd.readAt = Date.now();
     try{
       await fdb().ref(`fleet/logs/${id}`).update(upd);
       Object.assign(l, upd);
       const last = (fleetOdo[l.car] || {}).odo || 0;
-      if(upd.odo > last){ await fdb().ref('fleet/odo/' + l.car).set({ odo: upd.odo, ts: l.ts }); fleetOdo[l.car] = { odo: upd.odo, ts: l.ts }; }
+      if(upd.odo > last || (oldOdo != null && oldOdo === last)){ await fdb().ref('fleet/odo/' + l.car).set({ odo: upd.odo, ts: l.ts }); fleetOdo[l.car] = { odo: upd.odo, ts: l.ts }; }
       const car = fleetCars[l.car];
-      if(l.kind === 'oil' && car && upd.odo > (car.lastOilOdo || 0)){ await fdb().ref(`fleet/cars/${l.car}/lastOilOdo`).set(upd.odo); car.lastOilOdo = upd.odo; }
+      if(l.kind === 'oil' && car && (upd.odo > (car.lastOilOdo || 0) || (oldOdo != null && oldOdo === car.lastOilOdo))){ await fdb().ref(`fleet/cars/${l.car}/lastOilOdo`).set(upd.odo); car.lastOilOdo = upd.odo; }
       showToast('اتحفظت الأرقام');
       renderFleet();
     }catch(e){ showToast('ما اتحفظتش، حاول تاني'); }
