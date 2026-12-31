@@ -31,6 +31,7 @@ self.addEventListener('activate', (event) => {
 // "network-first" -- because the fetch() call itself never actually reaches
 // the server. no-store forces every fetch to genuinely hit the network.
 self.addEventListener('fetch', (event) => {
+  if(event.request.url.includes('tile.openstreetmap.org')) return;  // map tiles use the browser's own cache
   event.respondWith(
     fetch(event.request, { cache: 'no-store' })
       .then((response) => {
