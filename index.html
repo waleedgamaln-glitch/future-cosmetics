@@ -3725,7 +3725,7 @@
         txtContent: order.txtContent,
         txtFilename: order.txtFilename,
         status: 'pending'
-      });
+      }).catch(() => showToast('الطلب ما اتسجلش في سجل الفواتير، بلّغ الإدارة برقم الطلب'));
     }catch(e){}
   }
 
@@ -6827,7 +6827,7 @@
       if(p) p.stock = Math.max(0, (p.stock || 0) - piecesSold);
     });
 
-    const orderNo = 'FC-' + Math.floor(10000 + Math.random()*89999);
+    const orderNo = 'FC-' + String(Date.now()).slice(-8);  // from the clock: 5 random digits repeated and one order replaced another in the log
     const now = new Date();
     const dateStr = now.toLocaleDateString('ar-EG', { year:'numeric', month:'long', day:'numeric' });
 
